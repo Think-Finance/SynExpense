@@ -1,0 +1,245 @@
+import { categoryTotals, monthlyTotals, thisMonthTotal } from "../charts/stats";
+import { addExpense, deleteExpense, updateExpense, type ExpenseDraft } from "../expenses/store";
+import { formatMoney, parseAmount } from "../lib/money";
+import { fileToReceiptDataUrl } from "../lib/receipt";
+import { CATEGORIES, type Category, type Expense, type User } from "../types";
+import { renderBarChart, renderCategoryChart } from "../analytics/charts";
+
+export function mountDashboard(
+  root: HTMLElement,
+  user: User,
+  expenses: Expense[],
+  onLogout: () => void | Promise<void>,
+  onRefresh: () => void | Promise<void>,
+): void {
+  root.innerHTML = dashboardMarkup(user, expenses);
+  bindDashboard(root, user, expenses, onLogout, onRefresh);
+}
+
+function dashboardMarkup(user: User, expenses: Expense[]): string {
+  const monthTotal = thisMonthTotal(expenses);
+  const allTotal = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+  const months = monthlyTotals(expenses);
+  const categories = categoryTotals(expenses);
+
+  return `
+    <main class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">S<span>yn</span>Expense</div>
+        <nav class="sidebar-nav" aria-label="Main navigation">
+          <button class="nav-item is-active" type="button"><span>⌂</span>Overview</button>
+          <button class="nav-item" type="button"><span>◫</span>Expenses</button>
+          <button class="nav-item" type="button"><span>◷</span>Insights</button>
+        </nav>
+        <button id="logout" class="logout-button" type="button"><span>↪</span>Sign out</button>
+      </aside>
+
+      <section class="dashboard-content">
+        <header class="dashboard-header">
+          <div>
+            <p class="dashboard-kicker">OVERVIEW</p>
+            <h1>Good afternoon, ${escapeHtml(firstName(user.name))}</h1>
+          </div>
+          <div class="header-actions">
+            <button class="icon-button" type="button" aria-label="Notifications">♢</button>
+            <div class="avatar" aria-label="User profile">${escapeHtml(initials(user.name))}</div>
+          </div>
+        </header>
+
+        <section class="summary-grid" aria-label="Spending summary">
+          <article class="summary-card">
+            <div class="summary-heading"><span>This month</span><b class="trend positive">↗</b></div>
+            <strong>${formatMoney(monthTotal)}</strong>
+            <p>Monthly spending</p>
+          </article>
+          <article class="summary-card">
+            <div class="summary-heading"><span>All time</span><b>◷</b></div>
+            <strong>${formatMoney(allTotal)}</strong>
+            <p>Total tracked</p>
+          </article>
+          <article class="summary-card">
+            <div class="summary-heading"><span>Entries</span><b>≡</b></div>
+            <strong>${expenses.length}</strong>
+            <p>Recorded expenses</p>
+          </article>
+        </section>
+
+        <section class="dashboard-grid">
+          <article class="dashboard-panel chart-panel">
+            <div class="panel-heading">
+              <div><p>SPENDING</p><h2>Last 6 months</h2></div>
+              <button class="more-button" type="button" aria-label="Chart options">•••</button>
+            </div>
+            ${renderBarChart(months)}
+          </article>
+
+          <article class="dashboard-panel category-panel">
+            <div class="panel-heading">
+              <div><p>CATEGORIES</p><h2>By category</h2></div>
+              <button class="more-button" type="button" aria-label="Chart options">•••</button>
+            </div>
+            ${renderCategoryChart(categories)}
+          </article>
+        </section>
+
+        <section class="dashboard-grid dashboard-bottom">
+          <article class="dashboard-panel expense-form-panel">
+            <div class="panel-heading"><div><p>NEW ENTRY</p><h2>Add expense</h2></div></div>
+            <form id="expense-form">
+              <div class="expense-row">
+                <label>Amount<input name="amount" type="number" min="0.01" step="0.01" placeholder="0.00" required /></label>
+                <label>Date<input name="date" type="date" required value="${today()}" /></label>
+              </div>
+              <label>Description<input name="description" maxlength="80" required placeholder="What did you spend on?" /></label>
+              <label>Category
+                <select name="category" required>
+                  ${CATEGORIES.map((category) => `<option value="${category}">${category}</option>`).join("")}
+                </select>
+              </label>
+              <label>Receipt <span class="optional">optional</span><input name="receipt" type="file" accept="image/*" /></label>
+              <p id="form-error" class="error hidden"></p>
+              <button class="primary save-expense" type="submit">Add expense</button>
+            </form>
+          </article>
+
+          <article class="dashboard-panel history-panel">
+            <div class="panel-heading history-heading">
+              <div><p>ACTIVITY</p><h2>Recent expenses</h2></div>
+              <label class="filter-label"><span class="sr-only">Filter</span>
+                <select id="category-filter" aria-label="Filter by category">
+                  <option value="">All categories</option>
+                  ${CATEGORIES.map((category) => `<option value="${category}">${category}</option>`).join("")}
+                </select>
+              </label>
+            </div>
+            <div id="expense-list" class="expense-list">${expenseListMarkup(expenses)}</div>
+          </article>
+        </section>
+      </section>
+    </main>
+
+    <dialog id="edit-dialog">
+      <form id="edit-form" method="dialog">
+        <h2>Edit expense</h2>
+        <input type="hidden" name="id" />
+        <div class="expense-row">
+          <label>Amount<input name="amount" type="number" min="0.01" step="0.01" required /></label>
+          <label>Date<input name="date" type="date" required /></label>
+        </div>
+        <label>Description<input name="description" maxlength="80" required /></label>
+        <label>Category<select name="category" required>${CATEGORIES.map((category) => `<option value="${category}">${category}</option>`).join("")}</select></label>
+        <label>Replace receipt<input name="receipt" type="file" accept="image/*" /></label>
+        <p id="edit-error" class="error hidden"></p>
+        <div class="actions"><button value="cancel" class="ghost" type="button" id="edit-cancel">Cancel</button><button class="primary" value="save">Save changes</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="receipt-dialog"><form method="dialog" class="receipt-view"><img id="receipt-image" alt="Receipt" /><button class="ghost" value="close">Close</button></form></dialog>
+  `;
+}
+
+function bindDashboard(root: HTMLElement, user: User, expenses: Expense[], onLogout: () => void | Promise<void>, onRefresh: () => void | Promise<void>): void {
+  root.querySelector("#logout")?.addEventListener("click", () => void onLogout());
+
+  const list = root.querySelector<HTMLElement>("#expense-list");
+  root.querySelector<HTMLSelectElement>("#category-filter")?.addEventListener("change", (event) => {
+    const category = (event.currentTarget as HTMLSelectElement).value;
+    list?.querySelectorAll<HTMLElement>(".expense").forEach((item) => {
+      item.hidden = Boolean(category) && item.dataset.category !== category;
+    });
+  });
+
+  const form = root.querySelector<HTMLFormElement>("#expense-form");
+  form?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const errorNode = root.querySelector("#form-error");
+    try {
+      addExpense(user.id, await draftFromForm(new FormData(form)));
+      await onRefresh();
+    } catch (error) {
+      showError(errorNode, error);
+    }
+  });
+
+  list?.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-action]");
+    const item = (event.target as HTMLElement).closest<HTMLElement>(".expense");
+    if (!button || !item) return;
+    const expense = expenses.find((entry) => entry.id === item.dataset.id);
+    if (!expense) return;
+
+    if (button.dataset.action === "delete" && confirm(`Delete “${expense.description}”?`)) {
+      deleteExpense(user.id, expense.id);
+      void onRefresh();
+    } else if (button.dataset.action === "receipt" && expense.receiptDataUrl) {
+      const dialog = root.querySelector<HTMLDialogElement>("#receipt-dialog");
+      const image = root.querySelector<HTMLImageElement>("#receipt-image");
+      if (dialog && image) { image.src = expense.receiptDataUrl; dialog.showModal(); }
+    } else if (button.dataset.action === "edit") {
+      openEditDialog(root, user, expense, onRefresh);
+    }
+  });
+}
+
+function openEditDialog(root: HTMLElement, user: User, expense: Expense, onRefresh: () => void | Promise<void>): void {
+  const dialog = root.querySelector<HTMLDialogElement>("#edit-dialog");
+  const form = root.querySelector<HTMLFormElement>("#edit-form");
+  if (!dialog || !form) return;
+
+  (form.elements.namedItem("id") as HTMLInputElement).value = expense.id;
+  (form.elements.namedItem("amount") as HTMLInputElement).value = String(expense.amount);
+  (form.elements.namedItem("date") as HTMLInputElement).value = expense.date;
+  (form.elements.namedItem("description") as HTMLInputElement).value = expense.description;
+  (form.elements.namedItem("category") as HTMLSelectElement).value = expense.category;
+  (form.elements.namedItem("receipt") as HTMLInputElement).value = "";
+  form.dataset.existingReceipt = expense.receiptDataUrl ?? "";
+  dialog.showModal();
+
+  root.querySelector("#edit-cancel")?.addEventListener("click", () => dialog.close(), { once: true });
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const errorNode = root.querySelector("#edit-error");
+    try {
+      const draft = await draftFromForm(new FormData(form), form.dataset.existingReceipt);
+      updateExpense(user.id, expense.id, draft);
+      dialog.close();
+      await onRefresh();
+    } catch (error) { showError(errorNode, error); }
+  };
+}
+
+async function draftFromForm(data: FormData, existingReceipt?: string): Promise<ExpenseDraft> {
+  const amount = parseAmount(String(data.get("amount") ?? ""));
+  if (amount === null) throw new Error("Invalid amount.");
+  const date = String(data.get("date") ?? "").trim();
+  if (!date) throw new Error("Date is required.");
+  const description = String(data.get("description") ?? "").trim();
+  if (!description) throw new Error("Description is required.");
+  const category = String(data.get("category") ?? "").trim();
+  if (!CATEGORIES.includes(category as Category)) throw new Error("Invalid category.");
+
+  let receipt = existingReceipt;
+  const file = data.get("receipt") as File | null;
+  if (file && file.size > 0) {
+    if (!file.type.startsWith("image/")) throw new Error("Receipt must be an image.");
+    receipt = await fileToReceiptDataUrl(file);
+  }
+  return { amount, date, description, category: category as Category, receiptDataUrl: receipt };
+}
+
+function expenseListMarkup(expenses: Expense[]): string {
+  if (!expenses.length) return `<div class="empty-note"><b>No expenses yet</b><span>Add your first expense to get started.</span></div>`;
+  return expenses.map((expense) => `
+    <article class="expense" data-id="${expense.id}" data-category="${expense.category}">
+      <div class="expense-icon">${expense.category.charAt(0)}</div>
+      <div class="expense-details"><strong>${escapeHtml(expense.description)}</strong><span>${expense.category} · ${expense.date}</span></div>
+      <div class="expense-meta"><strong>${formatMoney(expense.amount)}</strong><div><button class="link" data-action="${expense.receiptDataUrl ? "receipt" : "edit"}" type="button">${expense.receiptDataUrl ? "Receipt" : "Edit"}</button>${expense.receiptDataUrl ? `<button class="link" data-action="edit" type="button">Edit</button>` : ""}<button class="link danger" data-action="delete" type="button">Delete</button></div></div>
+    </article>
+  `).join("");
+}
+
+function showError(node: Element | null, error: unknown): void { if (!node) return; node.textContent = error instanceof Error ? error.message : String(error); node.classList.remove("hidden"); }
+function escapeHtml(value: string): string { return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#039;"); }
+function firstName(name: string): string { return name.trim().split(/\s+/)[0] || "there"; }
+function initials(name: string): string { return name.trim().split(/\s+/).slice(0,2).map((part) => part[0]?.toUpperCase()).join("") || "SE"; }
+function today(): string { return new Date().toISOString().split("T")[0]; }
