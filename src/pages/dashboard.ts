@@ -1,9 +1,12 @@
+// Dashboard page: summaries, analytics charts, expense entry, history, and editing UI.
+
 import { categoryTotals, monthlyTotals, thisMonthTotal } from "../charts/stats";
 import { addExpense, deleteExpense, updateExpense, type ExpenseDraft } from "../expenses/store";
 import { formatMoney, parseAmount } from "../lib/money";
 import { fileToReceiptDataUrl } from "../lib/receipt";
 import { CATEGORIES, type Category, type Expense, type User } from "../types";
 import { renderBarChart, renderCategoryChart } from "../analytics/charts";
+import { getSettings } from "../storage/db";
 
 export function mountDashboard(
   root: HTMLElement,
@@ -11,9 +14,11 @@ export function mountDashboard(
   expenses: Expense[],
   onLogout: () => void | Promise<void>,
   onRefresh: () => void | Promise<void>,
+  onNavigate: (destination: "overview" | "expenses" | "insights" | "settings") => void,
 ): void {
+  document.documentElement.classList.toggle("compact-dashboard", getSettings().compactView);
   root.innerHTML = dashboardMarkup(user, expenses);
-  bindDashboard(root, user, expenses, onLogout, onRefresh);
+  bindDashboard(root, user, expenses, onLogout, onRefresh, onNavigate);
 }
 
 function dashboardMarkup(user: User, expenses: Expense[]): string {
@@ -21,15 +26,17 @@ function dashboardMarkup(user: User, expenses: Expense[]): string {
   const allTotal = expenses.reduce((sum, expense) => sum + expense.amount, 0);
   const months = monthlyTotals(expenses);
   const categories = categoryTotals(expenses);
+  const currency = getSettings().currency;
 
   return `
     <main class="app-shell">
       <aside class="sidebar">
         <div class="brand">S<span>yn</span>Expense</div>
         <nav class="sidebar-nav" aria-label="Main navigation">
-          <button class="nav-item is-active" type="button"><span>⌂</span>Overview</button>
-          <button class="nav-item" type="button"><span>◫</span>Expenses</button>
-          <button class="nav-item" type="button"><span>◷</span>Insights</button>
+          <button class="nav-item is-active" type="button" data-nav="overview"><span>⌂</span>Overview</button>
+          <button class="nav-item" type="button" data-nav="expenses"><span>◫</span>Expenses</button>
+          <button class="nav-item" type="button" data-nav="insights"><span>◷</span>Insights</button>
+          <button class="nav-item" type="button" data-nav="settings"><span>⚙</span>Settings</button>
         </nav>
         <button id="logout" class="logout-button" type="button"><span>↪</span>Sign out</button>
       </aside>
@@ -42,19 +49,19 @@ function dashboardMarkup(user: User, expenses: Expense[]): string {
           </div>
           <div class="header-actions">
             <button class="icon-button" type="button" aria-label="Notifications">♢</button>
-            <div class="avatar" aria-label="User profile">${escapeHtml(initials(user.name))}</div>
+            <button class="avatar" type="button" data-nav="settings" aria-label="Open profile settings">${escapeHtml(initials(user.name))}</button>
           </div>
         </header>
 
         <section class="summary-grid" aria-label="Spending summary">
           <article class="summary-card">
             <div class="summary-heading"><span>This month</span><b class="trend positive">↗</b></div>
-            <strong>${formatMoney(monthTotal)}</strong>
+            <strong>${formatMoney(monthTotal, currency)}</strong>
             <p>Monthly spending</p>
           </article>
           <article class="summary-card">
             <div class="summary-heading"><span>All time</span><b>◷</b></div>
-            <strong>${formatMoney(allTotal)}</strong>
+            <strong>${formatMoney(allTotal, currency)}</strong>
             <p>Total tracked</p>
           </article>
           <article class="summary-card">
@@ -70,7 +77,7 @@ function dashboardMarkup(user: User, expenses: Expense[]): string {
               <div><p>SPENDING</p><h2>Last 6 months</h2></div>
               <button class="more-button" type="button" aria-label="Chart options">•••</button>
             </div>
-            ${renderBarChart(months)}
+            ${renderBarChart(months, currency)}
           </article>
 
           <article class="dashboard-panel category-panel">
@@ -78,7 +85,7 @@ function dashboardMarkup(user: User, expenses: Expense[]): string {
               <div><p>CATEGORIES</p><h2>By category</h2></div>
               <button class="more-button" type="button" aria-label="Chart options">•••</button>
             </div>
-            ${renderCategoryChart(categories)}
+            ${renderCategoryChart(categories, currency)}
           </article>
         </section>
 
@@ -112,7 +119,7 @@ function dashboardMarkup(user: User, expenses: Expense[]): string {
                 </select>
               </label>
             </div>
-            <div id="expense-list" class="expense-list">${expenseListMarkup(expenses)}</div>
+            <div id="expense-list" class="expense-list">${expenseListMarkup(expenses, currency)}</div>
           </article>
         </section>
       </section>
@@ -138,8 +145,12 @@ function dashboardMarkup(user: User, expenses: Expense[]): string {
   `;
 }
 
-function bindDashboard(root: HTMLElement, user: User, expenses: Expense[], onLogout: () => void | Promise<void>, onRefresh: () => void | Promise<void>): void {
+function bindDashboard(root: HTMLElement, user: User, expenses: Expense[], onLogout: () => void | Promise<void>, onRefresh: () => void | Promise<void>, onNavigate: (destination: "overview" | "expenses" | "insights" | "settings") => void): void {
   root.querySelector("#logout")?.addEventListener("click", () => void onLogout());
+  root.querySelector(".icon-button")?.addEventListener("click", () => {
+    const enabled = getSettings().notifications;
+    window.alert(enabled ? "You’re all caught up." : "Notifications are turned off in Settings.");
+  });
 
   const list = root.querySelector<HTMLElement>("#expense-list");
   root.querySelector<HTMLSelectElement>("#category-filter")?.addEventListener("change", (event) => {
@@ -178,6 +189,24 @@ function bindDashboard(root: HTMLElement, user: User, expenses: Expense[], onLog
     } else if (button.dataset.action === "edit") {
       openEditDialog(root, user, expense, onRefresh);
     }
+  });
+
+  root.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const destination = button.dataset.nav as "overview" | "expenses" | "insights" | "settings";
+      root.querySelectorAll(".nav-item").forEach((item) => item.classList.remove("is-active"));
+      button.classList.add("is-active");
+
+      if (destination === "settings") {
+        onNavigate("settings");
+      } else if (destination === "expenses") {
+        root.querySelector(".dashboard-bottom")?.scrollIntoView({ behavior: "smooth" });
+      } else if (destination === "insights") {
+        root.querySelector(".dashboard-grid")?.scrollIntoView({ behavior: "smooth" });
+      } else {
+        root.querySelector(".dashboard-header")?.scrollIntoView({ behavior: "smooth" });
+      }
+    });
   });
 }
 
@@ -227,13 +256,13 @@ async function draftFromForm(data: FormData, existingReceipt?: string): Promise<
   return { amount, date, description, category: category as Category, receiptDataUrl: receipt };
 }
 
-function expenseListMarkup(expenses: Expense[]): string {
+function expenseListMarkup(expenses: Expense[], currency: string): string {
   if (!expenses.length) return `<div class="empty-note"><b>No expenses yet</b><span>Add your first expense to get started.</span></div>`;
   return expenses.map((expense) => `
     <article class="expense" data-id="${expense.id}" data-category="${expense.category}">
       <div class="expense-icon">${expense.category.charAt(0)}</div>
       <div class="expense-details"><strong>${escapeHtml(expense.description)}</strong><span>${expense.category} · ${expense.date}</span></div>
-      <div class="expense-meta"><strong>${formatMoney(expense.amount)}</strong><div><button class="link" data-action="${expense.receiptDataUrl ? "receipt" : "edit"}" type="button">${expense.receiptDataUrl ? "Receipt" : "Edit"}</button>${expense.receiptDataUrl ? `<button class="link" data-action="edit" type="button">Edit</button>` : ""}<button class="link danger" data-action="delete" type="button">Delete</button></div></div>
+      <div class="expense-meta"><strong>${formatMoney(expense.amount, currency)}</strong><div><button class="link" data-action="${expense.receiptDataUrl ? "receipt" : "edit"}" type="button">${expense.receiptDataUrl ? "Receipt" : "Edit"}</button>${expense.receiptDataUrl ? `<button class="link" data-action="edit" type="button">Edit</button>` : ""}<button class="link danger" data-action="delete" type="button">Delete</button></div></div>
     </article>
   `).join("");
 }
