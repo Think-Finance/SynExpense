@@ -1,3 +1,5 @@
+/* Authentication interface styles for sign-in and account creation. */
+
 .auth-shell {
   min-height: 100vh;
   display: grid;
