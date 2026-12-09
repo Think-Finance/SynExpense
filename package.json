@@ -1,0 +1,24 @@
+{
+  "name": "synexpense",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@10.28.2",
+  "scripts": {
+    "dev": "vite",
+    "dev:api": ".venv/bin/python -m uvicorn backend.app.main:app --reload --port 8000",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": ".venv/bin/python -m pytest tests",
+    "check": "pnpm run build && pnpm run test"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vite": "^7.2.4"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}
