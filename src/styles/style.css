@@ -325,6 +325,37 @@ button:disabled {
   font-weight: 700;
 }
 
+.primary {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: 10px;
+  min-height: 48px;
+  padding: 0 16px;
+  font-weight: 700;
+}
+
+.ghost {
+  border: 1px solid #e3e7ef;
+  background: #fff;
+  color: #4e5a6d;
+  border-radius: 9px;
+  min-height: 42px;
+  padding: 0 14px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .link {
   padding: 4px 10px;
   background: transparent;
