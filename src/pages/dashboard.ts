@@ -5,6 +5,7 @@ import { addExpense, deleteExpense, updateExpense, type ExpenseDraft } from "../
 import { formatMoney, parseAmount } from "../lib/money";
 import { fileToReceiptDataUrl } from "../lib/receipt";
 import { CATEGORIES, type Category, type Expense, type User } from "../types";
+import { categoryIcon, categoryPickerMarkup } from "../lib/categories";
 import { renderBarChart, renderCategoryChart } from "../analytics/charts";
 import { getSettings } from "../storage/db";
 
@@ -91,20 +92,37 @@ function dashboardMarkup(user: User, expenses: Expense[]): string {
 
         <section class="dashboard-grid dashboard-bottom">
           <article class="dashboard-panel expense-form-panel">
-            <div class="panel-heading"><div><p>NEW ENTRY</p><h2>Add expense</h2></div></div>
+            <div class="panel-heading">
+              <div>
+                <p>NEW ENTRY</p>
+                <h2>Add expense</h2>
+              </div>
+            </div>
             <form id="expense-form">
               <div class="expense-row">
-                <label>Amount<input name="amount" type="number" min="0.01" step="0.01" placeholder="0.00" required /></label>
-                <label>Date<input name="date" type="date" required value="${today()}" /></label>
+                <label class="field">Amount
+                  <span class="amount-input">
+                    <span class="currency-prefix">${escapeHtml(currencySymbol(currency))}</span>
+                    <input name="amount" type="number" min="0.01" step="0.01" placeholder="0.00" inputmode="decimal" required autocomplete="off" />
+                  </span>
+                </label>
+                <label class="field">Date
+                  <input name="date" type="date" required value="${today()}" />
+                </label>
               </div>
-              <label>Description<input name="description" maxlength="80" required placeholder="What did you spend on?" /></label>
-              <label>Category
-                <select name="category" required>
-                  ${CATEGORIES.map((category) => `<option value="${category}">${category}</option>`).join("")}
-                </select>
+              <label class="field">Description
+                <input name="description" maxlength="80" required placeholder="Coffee, groceries, train ticket…" />
               </label>
-              <label>Receipt <span class="optional">optional</span><input name="receipt" type="file" accept="image/*" /></label>
-              <p id="form-error" class="error hidden"></p>
+              ${categoryPickerMarkup("category")}
+              <label class="receipt-picker">
+                <input name="receipt" type="file" accept="image/*" />
+                <span class="receipt-picker-icon" aria-hidden="true">+</span>
+                <span class="receipt-picker-copy">
+                  <strong>Add receipt</strong>
+                  <span class="receipt-picker-hint">Optional image, PNG or JPG</span>
+                </span>
+              </label>
+              <p id="form-error" class="error hidden" role="alert"></p>
               <button class="primary save-expense" type="submit">Add expense</button>
             </form>
           </article>
@@ -112,17 +130,25 @@ function dashboardMarkup(user: User, expenses: Expense[]): string {
           <article class="dashboard-panel history-panel">
             <div class="panel-heading history-heading">
               <div><p>ACTIVITY</p><h2>Recent expenses</h2></div>
-              <label class="filter-label"><span class="sr-only">Filter</span>
-                <select id="category-filter" aria-label="Filter by category">
-                  <option value="">All categories</option>
-                  ${CATEGORIES.map((category) => `<option value="${category}">${category}</option>`).join("")}
-                </select>
-              </label>
+            </div>
+            <div class="category-filter" role="group" aria-label="Filter by category">
+              <button class="filter-chip is-active" type="button" data-filter="" aria-pressed="true">All</button>
+              ${CATEGORIES.map((category) => `
+                <button class="filter-chip" type="button" data-filter="${category}" aria-pressed="false" title="${category}">
+                  ${categoryIcon(category)}<span>${category}</span>
+                </button>
+              `).join("")}
             </div>
             <div id="expense-list" class="expense-list">${expenseListMarkup(expenses, currency)}</div>
           </article>
         </section>
       </section>
+      <nav class="mobile-nav" aria-label="Mobile navigation">
+        <button class="mobile-nav-item is-active" type="button" data-nav="overview"><span>⌂</span>Overview</button>
+        <button class="mobile-nav-item" type="button" data-nav="expenses"><span>◫</span>Expenses</button>
+        <button class="mobile-nav-item" type="button" data-nav="insights"><span>◷</span>Insights</button>
+        <button class="mobile-nav-item" type="button" data-nav="settings"><span>⚙</span>Settings</button>
+      </nav>
     </main>
 
     <dialog id="edit-dialog">
@@ -134,7 +160,7 @@ function dashboardMarkup(user: User, expenses: Expense[]): string {
           <label>Date<input name="date" type="date" required /></label>
         </div>
         <label>Description<input name="description" maxlength="80" required /></label>
-        <label>Category<select name="category" required>${CATEGORIES.map((category) => `<option value="${category}">${category}</option>`).join("")}</select></label>
+        ${categoryPickerMarkup("category")}
         <label>Replace receipt<input name="receipt" type="file" accept="image/*" /></label>
         <p id="edit-error" class="error hidden"></p>
         <div class="actions"><button value="cancel" class="ghost" type="button" id="edit-cancel">Cancel</button><button class="primary" value="save">Save changes</button></div>
@@ -153,14 +179,30 @@ function bindDashboard(root: HTMLElement, user: User, expenses: Expense[], onLog
   });
 
   const list = root.querySelector<HTMLElement>("#expense-list");
-  root.querySelector<HTMLSelectElement>("#category-filter")?.addEventListener("change", (event) => {
-    const category = (event.currentTarget as HTMLSelectElement).value;
+  root.querySelector(".category-filter")?.addEventListener("click", (event) => {
+    const chip = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-filter]");
+    if (!chip) return;
+    const category = chip.dataset.filter ?? "";
+    root.querySelectorAll<HTMLButtonElement>(".filter-chip").forEach((button) => {
+      const active = button === chip;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
     list?.querySelectorAll<HTMLElement>(".expense").forEach((item) => {
       item.hidden = Boolean(category) && item.dataset.category !== category;
     });
   });
 
   const form = root.querySelector<HTMLFormElement>("#expense-form");
+  const receiptInput = form?.querySelector<HTMLInputElement>('input[name="receipt"]');
+  const receiptHint = form?.querySelector(".receipt-picker-hint");
+  receiptInput?.addEventListener("change", () => {
+    const file = receiptInput.files?.[0];
+    if (receiptHint) {
+      receiptHint.textContent = file ? file.name : "Optional image, PNG or JPG";
+    }
+    form?.querySelector(".receipt-picker")?.classList.toggle("has-file", Boolean(file));
+  });
   form?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const errorNode = root.querySelector("#form-error");
@@ -194,8 +236,10 @@ function bindDashboard(root: HTMLElement, user: User, expenses: Expense[], onLog
   root.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach((button) => {
     button.addEventListener("click", () => {
       const destination = button.dataset.nav as "overview" | "expenses" | "insights" | "settings";
-      root.querySelectorAll(".nav-item").forEach((item) => item.classList.remove("is-active"));
-      button.classList.add("is-active");
+      root.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach((item) => {
+        if (item.classList.contains("avatar")) return;
+        item.classList.toggle("is-active", item.dataset.nav === destination);
+      });
 
       if (destination === "settings") {
         onNavigate("settings");
@@ -219,7 +263,9 @@ function openEditDialog(root: HTMLElement, user: User, expense: Expense, onRefre
   (form.elements.namedItem("amount") as HTMLInputElement).value = String(expense.amount);
   (form.elements.namedItem("date") as HTMLInputElement).value = expense.date;
   (form.elements.namedItem("description") as HTMLInputElement).value = expense.description;
-  (form.elements.namedItem("category") as HTMLSelectElement).value = expense.category;
+  form.querySelectorAll<HTMLInputElement>('input[name="category"]').forEach((input) => {
+    input.checked = input.value === expense.category;
+  });
   (form.elements.namedItem("receipt") as HTMLInputElement).value = "";
   form.dataset.existingReceipt = expense.receiptDataUrl ?? "";
   dialog.showModal();
@@ -260,13 +306,17 @@ function expenseListMarkup(expenses: Expense[], currency: string): string {
   if (!expenses.length) return `<div class="empty-note"><b>No expenses yet</b><span>Add your first expense to get started.</span></div>`;
   return expenses.map((expense) => `
     <article class="expense" data-id="${expense.id}" data-category="${expense.category}">
-      <div class="expense-icon">${expense.category.charAt(0)}</div>
+      <div class="expense-icon" title="${expense.category}">${categoryIcon(expense.category)}</div>
       <div class="expense-details"><strong>${escapeHtml(expense.description)}</strong><span>${expense.category} · ${expense.date}</span></div>
       <div class="expense-meta"><strong>${formatMoney(expense.amount, currency)}</strong><div><button class="link" data-action="${expense.receiptDataUrl ? "receipt" : "edit"}" type="button">${expense.receiptDataUrl ? "Receipt" : "Edit"}</button>${expense.receiptDataUrl ? `<button class="link" data-action="edit" type="button">Edit</button>` : ""}<button class="link danger" data-action="delete" type="button">Delete</button></div></div>
     </article>
   `).join("");
 }
 
+function currencySymbol(currency: string): string {
+  const part = new Intl.NumberFormat(undefined, { style: "currency", currency }).formatToParts(0).find((entry) => entry.type === "currency");
+  return part?.value ?? currency;
+}
 function showError(node: Element | null, error: unknown): void { if (!node) return; node.textContent = error instanceof Error ? error.message : String(error); node.classList.remove("hidden"); }
 function escapeHtml(value: string): string { return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#039;"); }
 function firstName(name: string): string { return name.trim().split(/\s+/)[0] || "there"; }
