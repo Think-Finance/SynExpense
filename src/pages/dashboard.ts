@@ -1,5 +1,7 @@
 // Dashboard page: summaries, analytics charts, expense entry, history, and editing UI.
 
+// Central imports keep expense persistence, rendering, and settings dependencies visible here.
+
 import { categoryTotals, monthlyTotals, thisMonthTotal } from "../charts/stats";
 import { addExpense, deleteExpense, updateExpense, type ExpenseDraft } from "../expenses/store";
 import { formatMoney, parseAmount } from "../lib/money";
@@ -7,7 +9,7 @@ import { fileToReceiptDataUrl } from "../lib/receipt";
 import { CATEGORIES, type Category, type Expense, type User } from "../types";
 import { categoryIcon, categoryPickerMarkup } from "../lib/categories";
 import { renderBarChart, renderCategoryChart } from "../analytics/charts";
-import { getSettings } from "../storage/db";
+import { applyTheme, getSettings, saveSettings } from "../storage/db";
 
 export function mountDashboard(
   root: HTMLElement,
@@ -23,6 +25,7 @@ export function mountDashboard(
 }
 
 function dashboardMarkup(user: User, expenses: Expense[]): string {
+  // Derive all summary values before rendering so calculations stay isolated from DOM binding.
   const monthTotal = thisMonthTotal(expenses);
   const allTotal = expenses.reduce((sum, expense) => sum + expense.amount, 0);
   const months = monthlyTotals(expenses);
@@ -49,7 +52,7 @@ function dashboardMarkup(user: User, expenses: Expense[]): string {
             <h1>Good afternoon, ${escapeHtml(firstName(user.name))}</h1>
           </div>
           <div class="header-actions">
-            <button class="icon-button" type="button" aria-label="Notifications">♢</button>
+            <button class="icon-button theme-toggle" type="button" aria-label="${getSettings().theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}" title="Toggle dark mode"><span aria-hidden="true">${getSettings().theme === "dark" ? "☀" : "☾"}</span></button>
             <button class="avatar" type="button" data-nav="settings" aria-label="Open profile settings">${escapeHtml(initials(user.name))}</button>
           </div>
         </header>
@@ -131,13 +134,9 @@ function dashboardMarkup(user: User, expenses: Expense[]): string {
             <div class="panel-heading history-heading">
               <div><p>ACTIVITY</p><h2>Recent expenses</h2></div>
             </div>
-            <div class="category-filter" role="group" aria-label="Filter by category">
-              <button class="filter-chip is-active" type="button" data-filter="" aria-pressed="true">All</button>
-              ${CATEGORIES.map((category) => `
-                <button class="filter-chip" type="button" data-filter="${category}" aria-pressed="false" title="${category}">
-                  ${categoryIcon(category)}<span>${category}</span>
-                </button>
-              `).join("")}
+            <div class="expense-search-wrap">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
+              <input id="expense-search" type="search" placeholder="Search expenses" aria-label="Search recent expenses" autocomplete="off" />
             </div>
             <div id="expense-list" class="expense-list">${expenseListMarkup(expenses, currency)}</div>
           </article>
@@ -162,8 +161,17 @@ function dashboardMarkup(user: User, expenses: Expense[]): string {
         <label>Description<input name="description" maxlength="80" required /></label>
         ${categoryPickerMarkup("category")}
         <label>Replace receipt<input name="receipt" type="file" accept="image/*" /></label>
-        <p id="edit-error" class="error hidden"></p>
-        <div class="actions"><button value="cancel" class="ghost" type="button" id="edit-cancel">Cancel</button><button class="primary" value="save">Save changes</button></div>
+        <p id="edit-error" class="error hidden" role="alert"></p>
+        <div class="actions"><button value="cancel" class="ghost" type="button" id="edit-cancel">Cancel</button><button class="primary" value="save" type="submit">Save changes</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="delete-dialog">
+      <form id="delete-form" class="delete-dialog-form">
+        <h2>Delete expense?</h2>
+        <p id="delete-message">This expense will be permanently removed.</p>
+        <p id="delete-error" class="error hidden" role="alert"></p>
+        <div class="actions"><button class="ghost" type="button" id="delete-cancel">Cancel</button><button class="danger-button" type="submit">Delete expense</button></div>
       </form>
     </dialog>
 
@@ -172,6 +180,7 @@ function dashboardMarkup(user: User, expenses: Expense[]): string {
 }
 
 function bindDashboard(root: HTMLElement, user: User, expenses: Expense[], onLogout: () => void | Promise<void>, onRefresh: () => void | Promise<void>, onNavigate: (destination: "overview" | "expenses" | "insights" | "settings") => void): void {
+  // Sidebar and header actions use delegated DOM queries, since mountDashboard owns this page instance.
   root.querySelector("#logout")?.addEventListener("click", () => void onLogout());
   root.querySelector(".icon-button")?.addEventListener("click", () => {
     const enabled = getSettings().notifications;
@@ -179,18 +188,19 @@ function bindDashboard(root: HTMLElement, user: User, expenses: Expense[], onLog
   });
 
   const list = root.querySelector<HTMLElement>("#expense-list");
-  root.querySelector(".category-filter")?.addEventListener("click", (event) => {
-    const chip = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-filter]");
-    if (!chip) return;
-    const category = chip.dataset.filter ?? "";
-    root.querySelectorAll<HTMLButtonElement>(".filter-chip").forEach((button) => {
-      const active = button === chip;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-pressed", String(active));
-    });
+  const searchInput = root.querySelector<HTMLInputElement>("#expense-search");
+  // data-search is normalized at render time, so filtering remains fast and independent of the visible text.
+  searchInput?.addEventListener("input", () => {
+    const query = searchInput.value.trim().toLowerCase();
+    let visibleCount = 0;
     list?.querySelectorAll<HTMLElement>(".expense").forEach((item) => {
-      item.hidden = Boolean(category) && item.dataset.category !== category;
+      const matches = (item.dataset.search ?? "").includes(query);
+      item.hidden = !matches;
+      if (matches) visibleCount += 1;
     });
+
+    const emptySearch = list?.querySelector<HTMLElement>(".search-empty");
+    if (emptySearch) emptySearch.hidden = visibleCount > 0 || query.length === 0;
   });
 
   const form = root.querySelector<HTMLFormElement>("#expense-form");
@@ -215,15 +225,15 @@ function bindDashboard(root: HTMLElement, user: User, expenses: Expense[], onLog
   });
 
   list?.addEventListener("click", (event) => {
+    // Resolve the enclosing expense before dispatching receipt, edit, or delete actions.
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-action]");
     const item = (event.target as HTMLElement).closest<HTMLElement>(".expense");
     if (!button || !item) return;
     const expense = expenses.find((entry) => entry.id === item.dataset.id);
     if (!expense) return;
 
-    if (button.dataset.action === "delete" && confirm(`Delete “${expense.description}”?`)) {
-      deleteExpense(user.id, expense.id);
-      void onRefresh();
+    if (button.dataset.action === "delete") {
+      openDeleteDialog(root, user, expense, onRefresh);
     } else if (button.dataset.action === "receipt" && expense.receiptDataUrl) {
       const dialog = root.querySelector<HTMLDialogElement>("#receipt-dialog");
       const image = root.querySelector<HTMLImageElement>("#receipt-image");
@@ -252,12 +262,30 @@ function bindDashboard(root: HTMLElement, user: User, expenses: Expense[], onLog
       }
     });
   });
+
+  root.querySelector(".theme-toggle")?.addEventListener("click", (event) => {
+    const current = getSettings();
+    const nextTheme = current.theme === "dark" ? "light" : "dark";
+    saveSettings({ ...current, theme: nextTheme });
+    applyTheme(nextTheme);
+
+    const button = event.currentTarget as HTMLButtonElement;
+    button.innerHTML = `<span aria-hidden="true">${nextTheme === "dark" ? "☀" : "☾"}</span>`;
+    button.setAttribute("aria-label", nextTheme === "dark" ? "Switch to light mode" : "Switch to dark mode");
+  });
 }
 
 function openEditDialog(root: HTMLElement, user: User, expense: Expense, onRefresh: () => void | Promise<void>): void {
+  // Populate the shared edit dialog from the selected expense before opening it.
   const dialog = root.querySelector<HTMLDialogElement>("#edit-dialog");
   const form = root.querySelector<HTMLFormElement>("#edit-form");
   if (!dialog || !form) return;
+
+  const errorNode = root.querySelector("#edit-error");
+  if (errorNode) {
+    errorNode.textContent = "";
+    errorNode.classList.add("hidden");
+  }
 
   (form.elements.namedItem("id") as HTMLInputElement).value = expense.id;
   (form.elements.namedItem("amount") as HTMLInputElement).value = String(expense.amount);
@@ -283,7 +311,36 @@ function openEditDialog(root: HTMLElement, user: User, expense: Expense, onRefre
   };
 }
 
+function openDeleteDialog(root: HTMLElement, user: User, expense: Expense, onRefresh: () => void | Promise<void>): void {
+  // Keep deletion behind a confirmation dialog and only refresh the dashboard after persistence succeeds.
+  const dialog = root.querySelector<HTMLDialogElement>("#delete-dialog");
+  const form = root.querySelector<HTMLFormElement>("#delete-form");
+  const message = root.querySelector("#delete-message");
+  const errorNode = root.querySelector("#delete-error");
+  if (!dialog || !form || !message) return;
+
+  message.textContent = `Delete “${expense.description}”? This cannot be undone.`;
+  if (errorNode) {
+    errorNode.textContent = "";
+    errorNode.classList.add("hidden");
+  }
+  dialog.showModal();
+
+  root.querySelector("#delete-cancel")?.addEventListener("click", () => dialog.close(), { once: true });
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    try {
+      deleteExpense(user.id, expense.id);
+      dialog.close();
+      await onRefresh();
+    } catch (error) {
+      showError(errorNode, error);
+    }
+  };
+}
+
 async function draftFromForm(data: FormData, existingReceipt?: string): Promise<ExpenseDraft> {
+  // Validate scalar fields first, then process an optional replacement receipt image.
   const amount = parseAmount(String(data.get("amount") ?? ""));
   if (amount === null) throw new Error("Invalid amount.");
   const date = String(data.get("date") ?? "").trim();
@@ -303,14 +360,25 @@ async function draftFromForm(data: FormData, existingReceipt?: string): Promise<
 }
 
 function expenseListMarkup(expenses: Expense[], currency: string): string {
-  if (!expenses.length) return `<div class="empty-note"><b>No expenses yet</b><span>Add your first expense to get started.</span></div>`;
+  // Escape user-visible values and include a hidden no-results state for live search feedback.
+  if (!expenses.length) return `<div class="empty-note"><b>No expenses yet</b><span>Add your first expense to get started.</span></div><div class="search-empty" hidden><b>No matching expenses</b><span>Try a different description, category, date, or amount.</span></div>`;
   return expenses.map((expense) => `
-    <article class="expense" data-id="${expense.id}" data-category="${expense.category}">
+    <article class="expense" data-id="${expense.id}" data-category="${expense.category}" data-search="${escapeHtml(`${expense.description} ${expense.category} ${expense.date} ${formatExpenseDate(expense.date)} ${formatMoney(expense.amount, currency)}`.toLowerCase())}">
       <div class="expense-icon" title="${expense.category}">${categoryIcon(expense.category)}</div>
-      <div class="expense-details"><strong>${escapeHtml(expense.description)}</strong><span>${expense.category} · ${expense.date}</span></div>
-      <div class="expense-meta"><strong>${formatMoney(expense.amount, currency)}</strong><div><button class="link" data-action="${expense.receiptDataUrl ? "receipt" : "edit"}" type="button">${expense.receiptDataUrl ? "Receipt" : "Edit"}</button>${expense.receiptDataUrl ? `<button class="link" data-action="edit" type="button">Edit</button>` : ""}<button class="link danger" data-action="delete" type="button">Delete</button></div></div>
+      <div class="expense-details">
+        <strong>${escapeHtml(expense.description)}</strong>
+        <span>${expense.category} · ${formatExpenseDate(expense.date)}</span>
+      </div>
+      <div class="expense-meta">
+        <strong>${formatMoney(expense.amount, currency)}</strong>
+        <div class="expense-actions">
+          ${expense.receiptDataUrl ? `<button class="expense-action" data-action="receipt" type="button" aria-label="View receipt for ${escapeHtml(expense.description)}"><span aria-hidden="true">◎</span><span>Receipt</span></button>` : ""}
+          <button class="expense-action" data-action="edit" type="button" aria-label="Edit ${escapeHtml(expense.description)}"><span aria-hidden="true">✎</span><span>Edit</span></button>
+          <button class="expense-action danger" data-action="delete" type="button" aria-label="Delete ${escapeHtml(expense.description)}"><span aria-hidden="true">×</span><span>Delete</span></button>
+        </div>
+      </div>
     </article>
-  `).join("");
+  `).join("") + `<div class="search-empty" hidden><b>No matching expenses</b><span>Try a different description, category, date, or amount.</span></div>`;
 }
 
 function currencySymbol(currency: string): string {
@@ -322,3 +390,10 @@ function escapeHtml(value: string): string { return value.replace(/&/g,"&amp;").
 function firstName(name: string): string { return name.trim().split(/\s+/)[0] || "there"; }
 function initials(name: string): string { return name.trim().split(/\s+/).slice(0,2).map((part) => part[0]?.toUpperCase()).join("") || "SE"; }
 function today(): string { return new Date().toISOString().split("T")[0]; }
+// Format row dates once: today's entry is labeled "Today", while older entries include calendar details.
+function formatExpenseDate(value: string): string {
+  const date = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  if (value === today()) return "Today";
+  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: date.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined }).format(date);
+}
