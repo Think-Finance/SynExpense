@@ -11,6 +11,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   currency: "USD",
   compactView: false,
   notifications: true,
+  theme: "light",
 };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -63,4 +64,10 @@ export function getSettings(): AppSettings {
 
 export function saveSettings(settings: AppSettings): void {
   writeJson(SETTINGS_KEY, settings);
+}
+
+// Applies the document theme consistently across dashboard and settings pages.
+export function applyTheme(theme: AppSettings["theme"]): void {
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.colorScheme = theme;
 }
