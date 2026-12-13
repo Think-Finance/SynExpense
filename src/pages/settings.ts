@@ -1,6 +1,6 @@
 // User settings page for currency, preferences, account details, and support.
 
-import { getSettings, saveSettings } from "../storage/db";
+import { applyTheme, getSettings, saveSettings } from "../storage/db";
 import { CURRENCIES, type AppSettings, type Currency, type User } from "../types";
 
 export function mountSettings(
@@ -8,7 +8,10 @@ export function mountSettings(
   user: User,
   onBack: () => void | Promise<void>,
 ): void {
+  // Read appearance and preference values once, then render checked options and selected currency.
   const settings = getSettings();
+  applyViewMode(settings.compactView);
+  applyTheme(settings.theme);
   root.innerHTML = `
     <main class="app-shell settings-layout">
       <aside class="sidebar">
@@ -24,7 +27,7 @@ export function mountSettings(
         <header class="dashboard-header">
           <div>
             <p class="dashboard-kicker">PREFERENCES</p>
-            <h1>Settings</h1>
+            <h1>
           </div>
           <button class="settings-back" type="button" data-settings-back>← Back to dashboard</button>
         </header>
@@ -50,12 +53,12 @@ export function mountSettings(
               <div><h2>Preferences</h2><p>Customize your SynExpense workspace.</p></div>
             </div>
             <div class="setting-row">
-              <div><strong>Compact dashboard</strong><span>Reduce panel spacing for denser viewing.</span></div>
-              <label class="switch"><input id="compact-view" type="checkbox" ${settings.compactView ? "checked" : ""}><span></span></label>
-            </div>
-            <div class="setting-row">
               <div><strong>Notifications</strong><span>Show spending reminders and updates.</span></div>
               <label class="switch"><input id="notifications" type="checkbox" ${settings.notifications ? "checked" : ""}><span></span></label>
+            </div>
+            <div class="setting-row">
+              <div><strong>Dark mode</strong><span>Switch to dark mode.</span></div>
+              <label class="switch"><input id="theme-mode" type="checkbox" ${settings.theme === "dark" ? "checked" : ""}><span></span></label>
             </div>
           </section>
 
@@ -104,16 +107,19 @@ export function mountSettings(
 }
 
 function bindSettings(root: HTMLElement, onBack: () => void | Promise<void>): void {
+  // All sidebar/back controls return to the dashboard renderer, which remounts with saved settings.
   root.querySelectorAll("[data-settings-back]").forEach((button) => {
     button.addEventListener("click", () => void onBack());
   });
 
   const status = root.querySelector<HTMLElement>("#settings-status");
   const save = (partial: Partial<AppSettings>) => {
+    // Merge a partial update into current settings so unrelated preferences are never lost.
     const current = getSettings();
     const next: AppSettings = { ...current, ...partial };
     saveSettings(next);
     applyViewMode(next.compactView);
+    applyTheme(next.theme);
     if (status) {
       status.textContent = "Settings saved.";
       status.classList.add("is-visible");
@@ -131,6 +137,10 @@ function bindSettings(root: HTMLElement, onBack: () => void | Promise<void>): vo
 
   root.querySelector<HTMLInputElement>("#notifications")?.addEventListener("change", (event) => {
     save({ notifications: (event.currentTarget as HTMLInputElement).checked });
+  });
+
+  root.querySelector<HTMLInputElement>("#theme-mode")?.addEventListener("change", (event) => {
+    save({ theme: (event.currentTarget as HTMLInputElement).checked ? "dark" : "light" });
   });
 
   root.querySelector("#open-guide")?.addEventListener("click", () => {
