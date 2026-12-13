@@ -39,8 +39,11 @@ export type Session = {
   userId: string;
 };
 
+export type ThemePreference = "light" | "dark";
+
 export type AppSettings = {
   currency: Currency;
   compactView: boolean;
   notifications: boolean;
+  theme: ThemePreference;
 };
