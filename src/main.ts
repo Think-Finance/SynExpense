@@ -1,13 +1,16 @@
 // Application entry point: loads global styles and mounts the app shell.
 
-import "./styles/style.css";
-import "./styles/auth.css";
-import "./styles/dashboard.css";
 import { mount } from "./ui/app-shell";
+import "./styles/index.css";
 
-const root = document.querySelector<HTMLDivElement>("#app");
+document.title = "SynExpense";
+document.documentElement.lang = "en";
+
+let root = document.querySelector<HTMLDivElement>("#app");
 if (!root) {
-  throw new Error("Missing #app root");
+  root = document.createElement("div");
+  root.id = "app";
+  document.body.append(root);
 }
 
 mount(root);
