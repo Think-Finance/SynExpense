@@ -13,8 +13,9 @@ export function currentUser(): User | null {
   return getUsers().find((user) => user.id === session.userId) ?? null;
 }
 
-export async function register(email: string, password: string): Promise<User> {
+export async function register(email: string, password: string, name = ""): Promise<User> {
   const normalizedEmail = email.trim().toLowerCase();
+  const displayName = name.trim();
 
   if (!normalizedEmail.includes("@")) {
     throw new Error("Enter a valid email.");
@@ -31,12 +32,14 @@ export async function register(email: string, password: string): Promise<User> {
   const user: User = {
     id: createId(),
     name:
+      displayName ||
       normalizedEmail
         .split("@")[0]
         .split(/[._-]+/)
         .filter(Boolean)
         .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join(" ") || "SynExpense User",
+        .join(" ") ||
+      "SynExpense User",
     email: normalizedEmail,
     passwordHash: await hashPassword(password, normalizedEmail),
   };
