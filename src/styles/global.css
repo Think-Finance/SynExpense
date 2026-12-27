@@ -1,0 +1,221 @@
+/* Design tokens, reset, and shared controls used across every screen. */
+
+:root {
+  color-scheme: light;
+  --ink: #1c1914;
+  --muted: #6b6458;
+  --paper: #f4efe6;
+  --panel: #fffaf3;
+  --line: #d9d0c3;
+  --accent: #3158ab;
+  --accent-ink: #ffffff;
+  --danger: #8b3d4a;
+  --shadow: 0 18px 40px rgba(40, 32, 20, 0.08);
+  --page: #f7f8fc;
+  --card: #ffffff;
+  --card-line: #e7eaf1;
+  --kicker: #8792a5;
+  --subtle: #98a2b3;
+  --input-bg: #fbfcfe;
+  --sidebar: #101827;
+  --sidebar-text: #aeb7c5;
+  --sidebar-active: #1d2a40;
+  --brand-mark: #78a3ff;
+  --positive: #23845c;
+  --positive-bg: #edf8f1;
+  --accent-soft: #edf3ff;
+  --icon-bg: #eff4ff;
+  --ghost-line: #e3e7ef;
+  --ghost-text: #4e5a6d;
+  --mobile-nav-bg: rgba(255, 255, 255, 0.96);
+  --switch-track: #dfe5ee;
+  --body-wash:
+    radial-gradient(circle at top left, #efe4d0 0, transparent 28%),
+    linear-gradient(180deg, #f7f1e6, #efe7d8);
+  font-family: "Source Sans 3", "Segoe UI", sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #eef2f7;
+  --muted: #abb5c5;
+  --paper: #111827;
+  --panel: #1b2433;
+  --line: #303b4d;
+  --accent: #9db3ff;
+  --accent-ink: #101827;
+  --danger: #ff9ba7;
+  --shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+  --page: #0d1420;
+  --card: #1b2433;
+  --card-line: #303b4d;
+  --kicker: #8b96a8;
+  --subtle: #8b96a8;
+  --input-bg: #151d2b;
+  --sidebar: #0b1220;
+  --sidebar-text: #9aa6b8;
+  --sidebar-active: #243044;
+  --brand-mark: #9db3ff;
+  --positive: #7dcaa8;
+  --positive-bg: #163328;
+  --accent-soft: #243044;
+  --icon-bg: #243044;
+  --ghost-line: #303b4d;
+  --ghost-text: #c5cedb;
+  --mobile-nav-bg: rgba(17, 24, 39, 0.94);
+  --switch-track: #303b4d;
+  --body-wash:
+    radial-gradient(circle at top left, #1d2940 0, transparent 28%),
+    linear-gradient(180deg, #111827, #0d1420);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--body-wash);
+  color: var(--ink);
+}
+
+h1,
+h2 {
+  font-family: Fraunces, Georgia, serif;
+  margin: 0;
+  font-weight: 650;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+#app {
+  min-height: 100vh;
+}
+
+.lede {
+  margin: 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+form {
+  display: grid;
+  gap: 12px;
+}
+
+input,
+select {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--card);
+  color: var(--ink);
+}
+
+input::placeholder {
+  color: var(--subtle);
+}
+
+.primary {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: 10px;
+  min-height: 48px;
+  padding: 0 16px;
+  font-weight: 700;
+}
+
+.ghost {
+  border: 1px solid var(--ghost-line);
+  background: var(--card);
+  color: var(--ghost-text);
+  border-radius: 9px;
+  min-height: 42px;
+  padding: 0 14px;
+}
+
+.danger-button {
+  border: 1px solid var(--danger);
+  background: var(--danger);
+  color: #fff;
+  border-radius: 10px;
+  min-height: 42px;
+  padding: 0 16px;
+  font-weight: 700;
+}
+
+html[data-theme="dark"] .danger-button {
+  color: #101827;
+}
+
+.error {
+  color: var(--danger);
+  margin: 0;
+}
+
+.hidden,
+[hidden] {
+  display: none !important;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
+dialog {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 24px;
+  width: min(480px, 92vw);
+  background: var(--panel);
+  color: var(--ink);
+}
+
+dialog::backdrop {
+  background: rgba(28, 25, 20, 0.4);
+}
+
+html[data-theme="dark"] dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.receipt-view {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+}
+
+.receipt-view img {
+  max-width: 100%;
+  border-radius: 12px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.mobile-nav {
+  display: none;
+}
